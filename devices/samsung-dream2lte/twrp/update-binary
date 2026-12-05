@@ -66,10 +66,14 @@ ui " "
 ui "Formatting internal storage (USERDATA) ..."
 for m in /sdcard /data/media /data /storage/emulated; do umount -l $m 2>/dev/null; done
 grep -q " /data " /proc/mounts && abort "/data is still mounted (busy)"
-SIZE=$($BB blockdev --getsize64 $DATA)
-BLOCKS=$((SIZE / 4096 - 256))
+# in 512-byte sectors: TWRP's sh does 32-bit arithmetic, and the size in
+# bytes (about 42 GB) would overflow it
+SECTORS=$($BB blockdev --getsz $DATA)
+BLOCKS=$((SECTORS / 8 - 256))
+[ "$BLOCKS" -gt 2000000 ] || abort "USERDATA looks too small ($SECTORS sectors)"
 MKE2FS=$(command -v mke2fs || echo /sbin/mke2fs)
-$MKE2FS -F -t ext4 -b 4096 -L $LABEL -m 1 $DATA $BLOCKS >/dev/null 2>&1 || abort "mke2fs failed"
+out=$($MKE2FS -F -t ext4 -b 4096 -L $LABEL -m 1 $DATA $BLOCKS 2>&1) ||
+	abort "mke2fs failed: $(echo "$out" | tail -1)"
 mkdir -p $ROOT
 mount -t ext4 $DATA $ROOT || abort "cannot mount the new filesystem"
 progress 0.15
